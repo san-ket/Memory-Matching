@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Memory Match Game</title>
+    <!-- Inter Font and Tailwind CSS via CDN for styling -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <style>
+        /* Custom CSS for card flip, shake, and pulse animations */
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #fce4ec; /* Soft pink background */
+        }
+        
+        .card {
+            transform-style: preserve-3d;
+            transition: transform 0.5s;
+            cursor: pointer;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+
+        .card.is-flipped {
+            transform: rotateY(180deg);
+        }
+
+        .card-face {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            backface-visibility: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2rem;
+            border-radius: 0.75rem;
+            border: 3px solid #f8bbd0; /* Soft pink border */
+        }
+
+        .card-back {
+            background-color: #ff99bb; /* Brighter pink back */
+            border: none;
+            background-image: linear-gradient(135deg, #ff99bb 0%, #f48fb1 100%);
+        }
+
+        .card-front {
+            transform: rotateY(180deg);
+            background-color: #fff;
+            border: none;
+        }
+
+        .card.matched .card-front {
+            background-color: #c8e6c9; /* Light green for matched cards */
+            opacity: 0.9;
+        }
+        
+        .card.matched .card-back {
+            display: none;
+        }
+
+        /* Shake animation for incorrect match */
+        @keyframes shake {
+            0%, 100% { transform: rotateY(180deg) translateX(0); }
+            20%, 60% { transform: rotateY(180deg) translateX(-5px); }
+            40%, 80% { transform: rotateY(180deg) translateX(5px); }
+        }
+        .card.shake {
+            animation: shake 0.5s ease-in-out;
+        }
+
+        /* Pulse animation for a successful match */
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+            100% { transform: scale(1); }
+        }
+        .card.pulse {
+            animation: pulse 0.5s ease-in-out;
+        }
+        
+        @keyframes confetti-fall {
+            0% { transform: translateY(-100%) rotateZ(0deg); opacity: 1; }
+            100% { transform: translateY(100%) rotateZ(720deg); opacity: 0; }
+        }
+
+        .confetti {
+            position: absolute;
+            width: 10px;
+            height: 10px;
+            background-color: #ff99bb;
+            animation: confetti-fall 3s linear infinite;
+        }
+
+        .confetti:nth-child(2n) {
+            background-color: #c8e6c9;
+            animation-delay: 0.5s;
+        }
+
+        .confetti:nth-child(3n) {
+            background-color: #fff9c4;
+            animation-delay: 1s;
+        }
+
+        /* Custom styles for grid layout based on level */
+        #game-board.level-1 {
+            grid-template-columns: repeat(4, 1fr);
+        }
+        #game-board.level-2 {
+            grid-template-columns: repeat(5, 1fr);
+        }
+        #game-board.level-3 {
+            grid-template-columns: repeat(6, 1fr);
+        }
+        #game-board.level-4, #game-board.level-5 {
+            grid-template-columns: repeat(6, 1fr);
+        }
+        #game-board.level-6, #game-board.level-7 {
+            grid-template-columns: repeat(7, 1fr);
+        }
+        #game-board.level-8, #game-board.level-9, #game-board.level-10 {
+            grid-template-columns: repeat(8, 1fr);
+        }
+        
+        .card-level-1 { height: 100px; }
+        .card-level-2 { height: 90px; }
+        .card-level-3 { height: 80px; }
+        .card-level-4, .card-level-5 { height: 75px; }
+        .card-level-6, .card-level-7 { height: 65px; }
+        .card-level-8, .card-level-9, .card-level-10 { height: 55px; }
+
+        .text-level-1 { font-size: 2.5rem; }
+        .text-level-2 { font-size: 2rem; }
+        .text-level-3 { font-size: 1.5rem; }
+        .text-level-4, .text-level-5 { font-size: 1.5rem; }
+        .text-level-6, .text-level-7 { font-size: 1.25rem; }
+        .text-level-8, .text-level-9, .text-level-10 { font-size: 1rem; }
+    </style>
+</head>
+<body class="bg-gray-100 flex items-center justify-center min-h-screen p-4">
+
+    <!-- Onboarding Screen -->
+    <div id="onboarding-screen" class="absolute inset-0 bg-pink-100 flex items-center justify-center p-8 z-50 transition-opacity duration-500">
+        <div class="bg-white rounded-xl shadow-2xl p-6 md:p-8 text-center max-w-md w-full">
+            <h1 class="text-4xl md:text-5xl font-bold text-gray-800 mb-4">Memory Match</h1>
+            <p class="text-gray-600 text-lg mb-6">Test your memory by finding all the matching pairs!</p>
+            <div class="text-left text-gray-700 mb-8">
+                <h3 class="font-bold text-xl mb-2">How to Play:</h3>
+                <ul class="list-disc list-inside space-y-1">
+                    <li>Click on any two cards to flip them over.</li>
+                    <li>If the cards match, they will stay face-up.</li>
+                    <li>If they don't, they'll flip back over after a short time.</li>
+                    <li>Find all the pairs to win the level!</li>
+                </ul>
+            </div>
+            <button id="start-button" class="bg-pink-500 hover:bg-pink-600 text-white font-bold py-3 px-8 rounded-full shadow-lg transition-transform duration-200 transform hover:scale-105">
+                Start Game
+            </button>
+        </div>
+    </div>
+    
+    <!-- Main Game Container -->
+    <div id="game-container" class="container mx-auto max-w-lg bg-white rounded-xl shadow-2xl p-6 md:p-8 hidden">
+        <!-- Game Title and Info -->
+        <div class="text-center mb-6">
+            <h1 class="text-4xl md:text-5xl font-bold text-gray-800 mb-2">Memory Match</h1>
+        </div>
+
+        <!-- Game Stats & Controls -->
+        <div class="flex flex-col sm:flex-row justify-between items-center mt-6 text-lg font-medium text-gray-700 space-y-2 sm:space-y-0">
+            <div class="flex items-center space-x-4">
+                <div class="bg-gray-200 p-2 rounded-lg">
+                    Level: <span id="level-display" class="font-bold text-pink-600">1</span>
+                </div>
+                <div class="bg-gray-200 p-2 rounded-lg">
+                    Score: <span id="total-score-display" class="font-bold text-green-600">0</span>
+                </div>
+            </div>
+            <div class="flex items-center space-x-4">
+                <div class="bg-gray-200 p-2 rounded-lg">
+                    Moves: <span id="moves" class="font-bold text-pink-600">0</span>
+                </div>
+                <div class="bg-gray-200 p-2 rounded-lg">
+                    Time: <span id="timer" class="font-bold text-pink-600">0</span>s
+                </div>
+            </div>
+        </div>
+        <div class="flex justify-center items-center space-x-4 mt-4">
+            <button id="reset-button" class="bg-pink-500 hover:bg-pink-600 text-white font-bold py-2 px-6 rounded-full shadow-lg transition-transform duration-200 transform hover:scale-105">
+                Restart Level
+            </button>
+            <button id="back-home-button" class="bg-gray-400 hover:bg-gray-500 text-white font-bold py-2 px-6 rounded-full shadow-lg transition-transform duration-200 transform hover:scale-105">
+                Back to Home
+            </button>
+            <button id="sound-toggle-button" class="bg-gray-400 hover:bg-gray-500 text-white font-bold py-2 px-4 rounded-full shadow-lg transition-transform duration-200 transform hover:scale-105 text-2xl">
+                🔊
+            </button>
+        </div>
+
+        <!-- Game Board -->
+        <div id="game-board" class="grid gap-4 aspect-square mt-6">
+            <!-- Cards will be dynamically inserted here by JavaScript -->
+        </div>
+
+        <!-- Game Win Modal -->
+        <div id="win-modal" class="hidden fixed inset-0 bg-gray-900 bg-opacity-75 z-50 flex items-center justify-center">
+            <div class="bg-white rounded-xl shadow-2xl p-8 text-center max-w-sm w-full animate-bounce-in">
+                <h2 id="win-message" class="text-4xl font-bold text-green-600 mb-4">Level Cleared! 🎉</h2>
+                <p class="text-gray-700 text-lg mb-4">Level <span id="final-level" class="font-bold">1</span> completed!</p>
+                <p class="text-xl font-bold text-gray-800 mb-2">Level Score: <span id="level-score" class="text-pink-600">0</span></p>
+                <p class="text-gray-700 text-lg mb-4">Moves: <span id="final-moves" class="font-bold text-pink-600">0</span> | Time: <span id="final-timer" class="font-bold text-pink-600">0</span>s</p>
+                <p class="text-2xl font-bold text-gray-800 mb-6">Total Score: <span id="final-total-score" class="text-green-600">0</span></p>
+                <button id="modal-next-level-button" class="bg-green-500 hover:bg-green-600 text-white font-bold py-3 px-8 rounded-full shadow-lg transition-transform duration-200 transform hover:scale-105">
+                    Next Level
+                </button>
+                <button id="modal-play-again-button" class="mt-4 text-sm text-gray-500 hover:underline">
+                    Restart this level
+                </button>
+            </div>
+        </div>
+
+        <!-- Confetti Animation Container -->
+        <div id="confetti-container" class="absolute inset-0 z-40 hidden"></div>
+    </div>
+
+    <script>
+        // Game state variables
+        const gameContainer = document.getElementById('game-container');
+        const onboardingScreen = document.getElementById('onboarding-screen');
+        const startButton = document.getElementById('start-button');
+        const gameBoard = document.getElementById('game-board');
+        const movesDisplay = document.getElementById('moves');
+        const timerDisplay = document.getElementById('timer');
+        const levelDisplay = document.getElementById('level-display');
+        const totalScoreDisplay = document.getElementById('total-score-display');
+        const resetButton = document.getElementById('reset-button');
+        const backHomeButton = document.getElementById('back-home-button');
+        const soundToggleButton = document.getElementById('sound-toggle-button');
+        const winModal = document.getElementById('win-modal');
+        const finalMovesDisplay = document.getElementById('final-moves');
+        const finalTimerDisplay = document.getElementById('final-timer');
+        const finalLevelDisplay = document.getElementById('final-level');
+        const levelScoreDisplay = document.getElementById('level-score');
+        const finalTotalScoreDisplay = document.getElementById('final-total-score');
+        const modalNextLevelButton = document.getElementById('modal-next-level-button');
+        const modalPlayAgainButton = document.getElementById('modal-play-again-button');
+        const winMessage = document.getElementById('win-message');
+        const confettiContainer = document.getElementById('confetti-container');
+
+        const cardSets = {
+            1: ['🍎', '🍊', '🍋', '🍉', '🍇', '🍓', '🍒', '🍍', '🍎', '🍊', '🍋', '�', '🍇', '🍓', '🍒', '🍍'],
+            2: ['🐱', '🐶', '🐭', '🐹', '🐰', '🦊', '🐻', '🐼', '🐨', '🐯', '🐱', '🐶', '🐭', '🐹', '🐰', '🦊', '🐻', '🐼', '🐨', '🐯'],
+            3: ['🚀', '🛸', '🛰️', '🌌', '🌠', '☄️', '🪐', '💫', '✨', '⭐', '☀️', '🌕', '🚀', '🛸', '🛰️', '🌌', '🌠', '☄️', '🪐', '💫', '✨', '⭐', '☀️', '🌕'],
+            4: ['⚽', '🏀', '🏈', '⚾', '🥎', '🎾', '🏐', '🏉', '🎱', '🏓', '⚽', '🏀', '🏈', '⚾', '🥎', '🎾', '🏐', '🏉', '🎱', '🏓'],
+            5: ['🍔', '🍕', '🌮', '🍟', '🌭', '🍗', '🍜', '🍣', '🍦', '🍩', '🍔', '🍕', '🌮', '🍟', '🌭', '🍗', '🍜', '🍣', '🍦', '🍩'],
+            6: ['🚗', '🚕', '🚌', '🚓', '🚑', '🚒', '🚐', '🚛', '🚜', '🛵', '🚲', '🛴', '🚗', '🚕', '🚌', '🚓', '🚑', '🚒', '🚐', '🚛', '🚜', '🛵', '🚲', '🛴'],
+            7: ['💡', '🔑', '🔓', '⚙️', '🧱', '🪜', '🪚', '🪓', '🛡️', '⚔️', '🏹', '🪄', '💡', '🔑', '🔓', '⚙️', '🧱', '🪜', '🪚', '🪓', '🛡️', '⚔️', '🏹', '🪄'],
+            8: ['🐸', '🐛', '🦋', '🐝', '🐞', '🐌', '🐜', '🕷️', '🦗', '🐍', '🦎', '🐉', '🦖', '🐢', '🐸', '🐛', '🦋', '🐝', '🐞', '🐌', '🐜', '🕷️', '🦗', '🐍', '🦎', '🐉', '🦖', '🐢'],
+            9: ['🎹', '🎸', '🎺', '🎻', '🎷', '🥁', '🎤', '🎧', '🎼', '🎵', '🎶', '🥁', '🎤', '🎧', '🎼', '🎵', '🎶', '🎹', '🎸', '🎺', '🎻', '🎷'],
+            10: ['👑', '💍', '💎', '💰', '💵', '💳', '📊', '📈', '📉', '📉', '📊', '📈', '💵', '💳', '👑', '💍', '💎', '💰']
+        };
+
+        let currentLevel = 1;
+        let cardValues = cardSets[currentLevel];
+        let flippedCards = [];
+        let matchedPairs = 0;
+        let moves = 0;
+        let totalScore = 0;
+        let lockBoard = false;
+        let timer = 0;
+        let timerInterval;
+
+        // Sound-related variables
+        let soundOn = true;
+        let matchSynth, noMatchSynth;
+        
+        // Function to set up the audio synths
+        function setupAudio() {
+            // A polyphonic synth for a more complex match sound
+            matchSynth = new Tone.PolySynth(Tone.Synth, {
+                oscillator: { type: "sine" },
+                envelope: {
+                    attack: 0.05,
+                    decay: 0.5,
+                    sustain: 0.1,
+                    release: 0.5
+                }
+            }).toDestination();
+            
+            // A mono synth for the mismatch sound
+            noMatchSynth = new Tone.Synth({
+                oscillator: { type: "square" },
+                envelope: {
+                    attack: 0.01,
+                    decay: 0.2,
+                    sustain: 0.0,
+                    release: 0.2
+                }
+            }).toDestination();
+        }
+
+        // Function to play the sound effects
+        function playMatchSound() {
+            if (soundOn) {
+                matchSynth.triggerAttackRelease(["C5", "E5", "G5"], "8n");
+            }
+        }
+        
+        function playNoMatchSound() {
+            if (soundOn) {
+                noMatchSynth.triggerAttackRelease("C3", "8n");
+            }
+        }
+        
+        // Function to shuffle the cards
+        function shuffle(array) {
+            let currentIndex = array.length, randomIndex;
+            while (currentIndex !== 0) {
+                randomIndex = Math.floor(Math.random() * currentIndex);
+                currentIndex--;
+                [array[currentIndex], array[randomIndex]] = [array[randomIndex], array[currentIndex]];
+            }
+            return array;
+        }
+
+        // Function to create a single card element
+        function createCard(value) {
+            const card = document.createElement('div');
+            card.classList.add('card', 'relative', 'w-full', 'rounded-xl', 'transition-transform', `card-level-${currentLevel}`);
+
+            const frontFace = document.createElement('div');
+            frontFace.classList.add('card-face', 'card-front', `text-level-${currentLevel}`);
+            frontFace.textContent = value;
+
+            const backFace = document.createElement('div');
+            backFace.classList.add('card-face', 'card-back');
+
+            card.appendChild(frontFace);
+            card.appendChild(backFace);
+
+            // Add a click event listener to the card
+            card.addEventListener('click', () => flipCard(card));
+            return card;
+        }
+
+        // Function to handle the card flip logic
+        function flipCard(card) {
+            // If the board is locked, or the card is already flipped, do nothing
+            if (lockBoard || card.classList.contains('is-flipped')) {
+                return;
+            }
+
+            // Flip the card and add it to the flippedCards array
+            card.classList.add('is-flipped');
+            flippedCards.push(card);
+
+            // Check if two cards are flipped
+            if (flippedCards.length === 2) {
+                // Increment moves and update the display
+                moves++;
+                movesDisplay.textContent = moves;
+
+                // Lock the board to prevent more flips
+                lockBoard = true;
+
+                const [card1, card2] = flippedCards;
+                if (card1.querySelector('.card-front').textContent === card2.querySelector('.card-front').textContent) {
+                    // It's a match! Add pulse and matched class
+                    card1.classList.add('pulse', 'matched');
+                    card2.classList.add('pulse', 'matched');
+                    playMatchSound();
+                    matchedPairs++;
+                    card1.style.pointerEvents = 'none';
+                    card2.style.pointerEvents = 'none';
+                    resetFlippedCards();
+                } else {
+                    // Not a match, add shake animation and flip them back
+                    card1.classList.add('shake');
+                    card2.classList.add('shake');
+                    playNoMatchSound();
+                    setTimeout(() => {
+                        card1.classList.remove('is-flipped', 'shake');
+                        card2.classList.remove('is-flipped', 'shake');
+                        resetFlippedCards();
+                    }, 1000); // Wait 1 second before flipping back
+                }
+
+                // Check for win condition
+                if (matchedPairs === cardValues.length / 2) {
+                    stopTimer();
+                    setTimeout(() => showWinModal(), 500);
+                }
+            }
+        }
+
+        // Function to reset the flipped cards and unlock the board
+        function resetFlippedCards() {
+            flippedCards = [];
+            lockBoard = false;
+        }
+
+        // Timer functions
+        function startTimer() {
+            timer = 0;
+            timerDisplay.textContent = timer;
+            timerInterval = setInterval(() => {
+                timer++;
+                timerDisplay.textContent = timer;
+            }, 1000);
+        }
+
+        function stopTimer() {
+            clearInterval(timerInterval);
+        }
+
+        // Function to show the win modal
+        function showWinModal() {
+            const baseScore = cardValues.length * 10;
+            const score = Math.max(0, baseScore - (moves * 1) - (timer / 2));
+            totalScore += score;
+
+            finalLevelDisplay.textContent = currentLevel;
+            finalMovesDisplay.textContent = moves;
+            finalTimerDisplay.textContent = timer;
+            levelScoreDisplay.textContent = Math.round(score);
+            finalTotalScoreDisplay.textContent = Math.round(totalScore);
+            winModal.classList.remove('hidden');
+
+            if (currentLevel >= Object.keys(cardSets).length) {
+                winMessage.textContent = 'You Won! 🎉🏆';
+                modalNextLevelButton.textContent = 'Play Again';
+                modalPlayAgainButton.style.display = 'none';
+                startConfetti();
+            } else {
+                winMessage.textContent = 'Level Cleared! 🎉';
+                modalNextLevelButton.textContent = 'Next Level';
+                modalPlayAgainButton.style.display = 'inline';
+            }
+        }
+        
+        // Confetti animation
+        function startConfetti() {
+            confettiContainer.classList.remove('hidden');
+            for (let i = 0; i < 50; i++) {
+                const confetti = document.createElement('div');
+                confetti.classList.add('confetti');
+                confetti.style.left = `${Math.random() * 100}vw`;
+                confetti.style.animationDelay = `${Math.random() * 2}s`;
+                confettiContainer.appendChild(confetti);
+            }
+        }
+        
+        function stopConfetti() {
+            confettiContainer.innerHTML = '';
+            confettiContainer.classList.add('hidden');
+        }
+
+        // Function to hide the win modal and reset the game
+        function hideWinModal(nextLevel = false) {
+            winModal.classList.add('hidden');
+            stopConfetti();
+            if (nextLevel) {
+                currentLevel++;
+            } else if (currentLevel >= Object.keys(cardSets).length) {
+                // If the game is over, restart from level 1
+                currentLevel = 1;
+                totalScore = 0;
+            }
+            resetGame();
+        }
+
+        // Function to initialize or reset the game
+        function resetGame() {
+            stopTimer();
+            // Reset game state
+            moves = 0;
+            matchedPairs = 0;
+            flippedCards = [];
+            lockBoard = false;
+            movesDisplay.textContent = moves;
+            levelDisplay.textContent = currentLevel;
+            totalScoreDisplay.textContent = totalScore;
+
+            // Update card values and grid layout for the current level
+            cardValues = cardSets[currentLevel];
+            gameBoard.classList.remove('level-1', 'level-2', 'level-3', 'level-4', 'level-5', 'level-6', 'level-7', 'level-8', 'level-9', 'level-10');
+            gameBoard.classList.add(`level-${currentLevel}`);
+
+            // Clear the board
+            gameBoard.innerHTML = '';
+
+            // Shuffle cards and create the new board
+            const shuffledCards = shuffle([...cardValues]);
+            shuffledCards.forEach(value => {
+                const card = createCard(value);
+                gameBoard.appendChild(card);
+            });
+
+            startTimer();
+        }
+        
+        // Sound toggle function
+        function toggleSound() {
+            soundOn = !soundOn;
+            soundToggleButton.textContent = soundOn ? '🔊' : '🔇';
+        }
+
+        // Event listeners for buttons
+        startButton.addEventListener('click', () => {
+            onboardingScreen.classList.add('hidden');
+            gameContainer.classList.remove('hidden');
+            resetGame();
+        });
+        resetButton.addEventListener('click', () => {
+            hideWinModal();
+        });
+        backHomeButton.addEventListener('click', () => {
+            currentLevel = 1;
+            totalScore = 0;
+            gameContainer.classList.add('hidden');
+            onboardingScreen.classList.remove('hidden');
+        });
+        soundToggleButton.addEventListener('click', toggleSound);
+        modalNextLevelButton.addEventListener('click', () => hideWinModal(true));
+        modalPlayAgainButton.addEventListener('click', () => hideWinModal());
+
+        // This will only show the onboarding screen on initial load
+        gameContainer.classList.add('hidden');
+        onboardingScreen.classList.remove('hidden');
+        
+        // Set up audio context on user interaction
+        document.addEventListener('click', () => {
+            Tone.start();
+        }, { once: true });
+        
+        setupAudio();
+    </script>
+</body>
+</html>
+�
